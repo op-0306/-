@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>물가에서 돌튕기기</title>
+<meta name="claude:search" content="옛날 PC 게임 느낌의 물수제비 게임. 각도와 힘을 정해 돌을 던지고, 물에 닿는 순간 눌러 더 멀리 튕긴다. 윈도우 98 창 모양에 도트 그래픽과 삑삑 효과음.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--desk:#008080;--face:#c0c0c0;--ink:#000;--hi:#fff;--lo:#555}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--desk:#063c3c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--desk);color:var(--ink);font:14px Gulim,"굴림",Dotum,"돋움",sans-serif;padding:12px}
+.win{max-width:720px;margin:0 auto;background:var(--face);padding:3px;border:2px solid;border-color:var(--hi) var(--ink) var(--ink) var(--hi)}
+.bar{background:linear-gradient(90deg,#000080,#1084d0);color:#fff;font-weight:bold;padding:4px 6px}
+canvas{display:block;width:100%;aspect-ratio:8/5;image-rendering:pixelated;border:2px solid;border-color:var(--lo) var(--hi) var(--hi) var(--lo);margin-top:3px;touch-action:none;cursor:pointer}
+.row{display:flex;gap:6px;padding:6px 2px 2px;flex-wrap:wrap}
+button{font:inherit;color:var(--ink);background:var(--face);border:2px solid;border-color:var(--hi) var(--ink) var(--ink) var(--hi);padding:8px 16px}
+button:disabled{color:var(--lo)}
+button:active:enabled{border-color:var(--ink) var(--hi) var(--hi) var(--ink)}
+#go{flex:1;font-weight:bold}
+p{margin:6px 4px;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="win">
+ <div class="bar">🪨 물가에서 돌튕기기.exe</div>
+ <canvas id="c" width="320" height="200" aria-label="돌튕기기 게임 화면"></canvas>
+ <div class="row"><button id="go">던지기 (스페이스바)</button><button id="snd">소리 켬</button></div>
+ <div class="row" id="shop" aria-label="돌 고르기"></div>
+ <div class="row" style="align-items:center"><span id="info" style="flex:1;min-width:180px" aria-live="polite"></span><button id="up">강화</button></div>
+ <p>① 눌러서 각도 정하기 ② 눌러서 힘 정하기 ③ 돌이 물에 닿기 직전에 누르면 더 잘 튕깁니다. 연타하면 안 먹혀요. 타이밍을 계속 맞히면 연속 튕기기! 모은 냥으로 돌을 강화하세요.</p>
+</div>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d'),go=document.getElementById('go');
+const W=320,H=200,WATER=140,S=8;
+let state='angle',t=0,ang=0,pow=0,s,fx=[],cam=0,msg='',msgT=0,sound=true,ac,best={d:0,n:0,c:0,l:0};
+try{Object.assign(best,JSON.parse(localStorage.getItem('musu')))}catch(e){}
+const RATE=[100,95,85,75,65,55,45,35,25,15],COLOR=['#404048','#605848','#707880','#386850','#285890','#7040a0','#a03070','#c03020','#e07010','#e8c020','#80ffff'];
+const up=document.getElementById('up'),info=document.getElementById('info'),shop=document.getElementById('shop');
+// 이름, 가격, 속도, 탄력, 허용 입사각, 냥 배수, 색, 폭, 높이
+const ST=[['조약돌',0,1,0,33,1,'#404048',8,4],['납작돌',80,1,.02,40,1,'#a09078',12,3],['차돌',200,1.18,0,33,1,'#e8e8e0',8,6],['옥돌',450,1.1,.035,38,1.3,'#30b878',10,4],['황금돌',1000,1.15,.04,40,2.5,'#f8d020',11,4]];
+best.s=best.s||0;best.own=best.own||[0];best.ls=best.ls||{};
+function pick(i){
+ if(state==='power'||state==='fly')return;
+ let note;
+ if(!best.own.includes(i)){
+  if(best.c<ST[i][1]){panel('냥이 모자라요');beep(120,.2);return}
+  best.c-=ST[i][1];best.own.push(i);note=ST[i][0]+' 구입!';beep(880,.15);
+ }
+ best.ls[best.s]=best.l;best.s=i;best.l=best.ls[i]||0;save();panel(note);
+}
+const stones=ST.map((d,i)=>{const b=document.createElement('button');b.onclick=e=>{pick(i);if(e.detail)b.blur()};shop.append(b);return b});
+function save(){try{localStorage.setItem('musu',JSON.stringify(best))}catch(e){}}
+function panel(note){
+ const l=best.l,max=l>=10;
+ stones.forEach((b,i)=>{const own=best.own.includes(i);
+  b.textContent=(i===best.s?'▶ ':'')+ST[i][0]+(own?' +'+(i===best.s?l:best.ls[i]||0):' '+ST[i][1]+'냥');
+  b.disabled=state==='power'||state==='fly';b.style.fontWeight=i===best.s?'bold':'normal'});
+ info.textContent='💰 '+best.c+'냥 | +'+l+' '+ST[best.s][0]+(max?' (최고 단계)':' | 성공 '+RATE[l]+'%'+(l>=5?', 실패하면 -1':''))+(note?' | '+note:'');
+ up.textContent=max?'강화 완료':'강화 ('+(l+1)*10+'냥)';
+ up.disabled=max||best.c<(l+1)*10||state==='power'||state==='fly';
+}
+up.onclick=e=>{
+ const l=best.l;if(up.disabled||state==='power'||state==='fly')return;
+ best.c-=(l+1)*10;let note;
+ if(Math.random()*100<RATE[l]){best.l++;note='✨ 강화 성공!';beep(660,.1);setTimeout(()=>beep(990,.2),100)}
+ else{if(l>=5)best.l--;note=l>=5?'💥 실패… 단계 하락':'💨 실패…';beep(120,.3,'sawtooth')}
+ save();panel(note);if(e.detail)up.blur();
+};
+
+function beep(f,d=.06,type='square'){
+ if(!sound)return;
+ try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();
+ const o=ac.createOscillator(),v=ac.createGain();o.type=type;o.frequency.value=f;
+ v.gain.setValueAtTime(.06,ac.currentTime);v.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);
+ o.connect(v).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}
+}
+function reset(){state='angle';t=0;cam=0;fx=[];msg='';s={x:0,h:1.2,vx:0,vy:0,n:0,tap:-9,cool:0,time:0,combo:0,max:0};panel()}
+function press(){
+ if(state==='angle'){state='power';t=0;panel();beep(440)}
+ else if(state==='power'){
+  const v=(8+pow*22)*(1+best.l*.04)*ST[best.s][2],a=ang*Math.PI/180;
+  s.vx=v*Math.cos(a);s.vy=v*Math.sin(a);state='fly';panel();beep(200,.15,'sawtooth')}
+ else if(state==='fly'){
+  if(s.time>=s.cool){s.tap=s.time;s.cool=s.time+.4}}
+ else if(state==='end'&&t>.6)reset();
+}
+function say(m){msg=m;msgT=.8}
+function ripple(x,big){fx.push({x,r:2,a:1});for(let i=0;i<(big?14:6);i++)fx.push({x,px:0,py:0,vx:Math.random()*60-25,vy:-Math.random()*(big?100:60),a:1})}
+function sink(){
+ state='end';t=0;ripple(s.x,true);beep(110,.35,'triangle');
+ s.rec=s.x>best.d;
+ best.d=Math.max(best.d,s.x);best.n=Math.max(best.n,s.n);
+ s.coin=Math.round((Math.floor(s.x/5)+s.n*2+s.max*3)*ST[best.s][5]);best.c+=s.coin;
+ save();panel();
+}
+function update(dt){
+ t+=dt;msgT-=dt;
+ if(state==='angle')ang=22.5-22.5*Math.cos(t*3);
+ if(state==='power')pow=.5-.5*Math.cos(t*4);
+ if(state==='fly'){
+  const k=dt*.8;s.time+=k;s.vy-=9.8*k;s.x+=s.vx*k;s.h+=s.vy*k;
+  if(s.h<=0&&s.vy<0){
+   const hit=Math.atan2(-s.vy,s.vx)*180/Math.PI;
+   const lim=ST[best.s][4];
+   if(hit>lim||s.vx<5){say(hit>lim?'풍덩!':'꼬르륵…');sink()}
+   else{
+    const good=s.time-s.tap<.22+best.l*.008;
+    s.combo=good?s.combo+1:0;s.max=Math.max(s.max,s.combo);
+    s.tap=-9;s.cool=0;
+    const keep=Math.min(.97,(good?.91+s.combo*.01:.83)+best.l*.004+ST[best.s][3]-Math.abs(ang-14)*.004);
+    s.vy=-s.vy*(good?Math.min(.98,.88+s.combo*.02):.65);s.vx*=keep;s.h=0;s.n++;
+    ripple(s.x);beep(500+Math.min(s.n,30)*40+(good?300:0));
+    say(s.combo>1?s.combo+'연속 튕기기!!':good?'좋아!':s.n+'번');
+    if(s.vy<.8)sink();
+   }
+  }
+  cam=Math.max(0,s.x*S-90);
+ }
+ fx.forEach(p=>{if(p.r!==undefined){p.r+=dt*18;p.a-=dt*.8}else{p.vy+=260*dt;p.px+=p.vx*dt;p.py+=p.vy*dt;p.a-=dt*1.4}});
+ fx=fx.filter(p=>p.a>0);
+}
+const box=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x|0,y|0,w,h)};
+function text(m,x,y,size=12,c='#fff',al='left'){
+ g.font='bold '+size+'px Gulim,Dotum,sans-serif';g.textAlign=al;
+ g.fillStyle='#000';g.fillText(m,x+1,y+1);g.fillStyle=c;g.fillText(m,x,y);
+}
+function hills(speed,base,amp,c){
+ g.fillStyle=c;
+ for(let x=0;x<W;x+=4){const u=x+cam*speed,h=amp*(1+Math.sin(u/47)*.6+Math.sin(u/19)*.3);box(x,base-h,4,h+1,c)}
+}
+function draw(){
+ ['#3f78d8','#5c98e8','#80b8f0','#a8d4f8','#d0ecfc'].forEach((c,i)=>box(0,i*24,W,24,c));
+ box(262,30,16,24,'#ffe860');box(258,34,24,16,'#ffe860');
+ for(let i=0;i<3;i++){const x=((i*137-cam*.05)%380+380)%380-40,y=22+i*17;box(x,y,34,8,'#fff');box(x+8,y-5,18,5,'#fff')}
+ hills(.08,124,22,'#6a8fb0');hills(.2,124,12,'#3c7a48');
+ box(0,122,W,4,'#2c5c30');
+ ['#3890b8','#2c7ca8','#246894','#1c5680'].forEach((c,i)=>box(0,126+i*19,W,19,c));
+ for(let i=0;i<40;i++){const y=130+(i*29)%68,x=((i*83-cam*(.4+(y-126)/100)+Math.sin(t*2+i)*3)%340+340)%340-10;box(x,y,8,1,'#90d0e8')}
+ for(let m=10;m<=cam/S+45;m+=10){const x=50+m*S-cam;if(x>-20){box(x,126,2,14,'#804818');text(m+'m',x+1,124,9,'#fff','center')}}
+ // 물가와 던지는 아이
+ const b=-cam;
+ if(b>-90){
+  box(b,142,44,58,'#a88850');box(b,139,46,5,'#58a830');
+  [8,20,33,39].forEach((x,i)=>box(b+x,160+i*8,5,3,'#706050'));
+  const thrown=state==='fly'||state==='end';
+  box(b+24,108,10,10,'#f8c890');box(b+23,105,12,5,'#201810');box(b+31,112,2,2,'#000');
+  box(b+24,118,10,12,'#d83030');box(b+24,130,4,10,'#283880');box(b+31,130,4,10,'#283880');
+  thrown?box(b+33,120,13,3,'#f8c890'):box(b+14,119,11,3,'#f8c890');
+  for(let i=0;i<5;i++){box(b+i*3,126-i%2*5,1,14+i%2*5,'#386820');box(b+i*3-1,124-i%2*5,3,6,'#784820')}
+ }
+ fx.forEach(p=>{const x=50+p.x*S-cam;g.globalAlpha=Math.max(0,p.a);
+  if(p.r!==undefined){g.strokeStyle='#fff';g.beginPath();g.ellipse(x,WATER+2,p.r,p.r/4,0,0,7);g.stroke()}
+  else box(x+p.px,WATER+p.py,2,2,'#e0f8ff');g.globalAlpha=1});
+ if(state!=='end'){
+  const fly=state==='fly',x=fly?50+s.x*S-cam:15,y=fly?WATER-s.h*14:118;
+  const yy=Math.max(6,y);
+  const d=ST[best.s];box(x-3,yy-2,d[7],d[8],best.l?COLOR[best.l]:d[6]);box(x-2,yy-2,3,1,'#fff');if(best.l>=7&&Math.sin(t*12)>0)box(x+5,yy-5,2,2,'#fff');
+  if(fly){box(x-2,WATER+4,6,1,'#104060');if(y<6)text('▲'+s.h.toFixed(0)+'m',x,20,9)}
+ }
+ text('거리 '+s.x.toFixed(1)+'m',6,14);text('튕김 '+s.n+'번',6,28);
+ if(s.combo>1)text('🔥 '+s.combo+'콤보',6,42,12,'#ffa040');
+ text('최고 '+best.d.toFixed(1)+'m / '+best.n+'번',314,14,11,'#ffe860','right');
+ if(state==='angle'||state==='power'){
+  box(70,172,180,22,'#000');box(72,174,176,18,'#c0c0c0');
+  const r=state==='angle'?ang/45:pow;
+  box(110,178,132,10,'#404040');box(110,178,132*r,10,state==='angle'?'#20c040':'#e03020');
+  text(state==='angle'?'각도 '+ang.toFixed(0):'힘 '+(pow*100).toFixed(0),76,187,11);
+  if(state==='angle'){g.strokeStyle='#fff';g.beginPath();g.moveTo(34,118);const a=ang*Math.PI/180;g.lineTo(34+Math.cos(a)*34,118-Math.sin(a)*34);g.stroke()}
+ }
+ if(msgT>0&&state==='fly')text(msg,160,62,18,'#ffe860','center');
+ if(state==='end'){
+  box(62,44,196,84,'#000');box(64,46,192,80,'#000080');
+  const rank=s.n>=15?'전설의 물수제비':s.n>=10?'동네 고수':s.n>=6?'제법인데?':s.n>=3?'연습생':'돌 던지기';
+  text(msg,160,62,13,'#ffe860','center');
+  text(s.x.toFixed(1)+'m · '+s.n+'번',160,82,17,'#fff','center');
+  text('칭호: '+rank,160,96,11,'#80ffff','center');
+  text('+'+s.coin+'냥 (최대 '+s.max+'연속)',160,108,11,'#ffe860','center');
+  text(s.rec?'★ 신기록! ★  눌러서 다시':'눌러서 다시 던지기',160,118,11,'#fff','center');
+ }
+}
+let last=performance.now();
+function loop(now){const dt=Math.min(.033,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop)}
+cv.addEventListener('pointerdown',e=>{e.preventDefault();press()});
+go.addEventListener('pointerdown',e=>{e.preventDefault();press()});
+go.addEventListener('click',e=>{if(e.detail===0)press()});
+addEventListener('keydown',e=>{if((e.code==='Space'||e.code==='Enter')&&(e.target.tagName!=='BUTTON'||e.target.id==='go')){e.preventDefault();if(!e.repeat)press()}});
+document.getElementById('snd').onclick=e=>{sound=!sound;e.target.textContent=sound?'소리 켬':'소리 끔'};
+reset();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
